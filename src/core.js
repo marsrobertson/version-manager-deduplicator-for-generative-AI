@@ -422,6 +422,38 @@ const GCCore = (() => {
    * Images grouped by chat, oldest first: a version history. Generations
    * always; uploads too when the listing says which chat they belong to.
    */
+  /** RFC 4180 CSV: quoted fields, doubled quotes, CRLF or LF. */
+  function parseCSV(text) {
+    const rows = [];
+    let row = [], f = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+      else f += c;
+    }
+    if (f || row.length) { row.push(f); rows.push(row); }
+    return rows;
+  }
+  const toCSV = rows => rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+
+  /**
+   * Combine an existing index.csv with this run's rows. Rows for the same
+   * folder/file are replaced; rows from earlier runs are kept.
+   */
+  function mergeIndex(oldText, rows) {
+    const [hdr, ...fresh] = rows;
+    const key = r => `${r[0]}/${r[1]}`;
+    const seen = new Set(fresh.map(key));
+    const old = parseCSV(oldText || '');
+    const oh = old.shift() || [];
+    const at = hdr.map(n => oh.indexOf(n));
+    const kept = old.filter(r => r.length > 1).map(r => at.map(i => (i >= 0 ? r[i] : ''))).filter(r => !seen.has(key(r)));
+    return [hdr, ...kept, ...fresh];
+  }
+
   function buildSeries(items) {
     const map = new Map();
     for (const it of items) {
@@ -751,7 +783,7 @@ const GCCore = (() => {
   return {
     isFileId, isLibId, collectIds, pick, toMillis, formatBytes, isGenericName, isImage, CHATGPT_DOWNLOAD_RE,
     kindSignal, normalizeLibraryItem, extractLibraryItems, extractGenItems, mergeInventory, classify, summarize,
-    copyGroups, planExtraCopies, planAllReferences, buildSeries,
+    copyGroups, planExtraCopies, planAllReferences, buildSeries, parseCSV, toCSV, mergeIndex,
     toGray, boxDownsample, dhash, hamming, lookalikeGroups,
     templatize, buildRequests, templateFits,
     readPageInfo, cursorParamCandidates, withCursor, learnCursorParam, firstPageOf,

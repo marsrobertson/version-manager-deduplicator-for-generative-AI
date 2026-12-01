@@ -277,3 +277,12 @@ test('a history much bigger than storage still proves uploads once matching clea
   assert.equal(C.summarize(m.items).historyOnly, 180);
   assert.equal(C.summarize(m.items).total.n, 60);
 });
+
+test('index.csv: parse quoted fields and keep rows from earlier backup runs', () => {
+  assert.deepEqual(C.parseCSV('a,b\n"x, ""y""",z\r\n'), [['a', 'b'], ['x, "y"', 'z']]);
+  const hdr = ['folder', 'file', 'kind'];
+  const old = C.toCSV([hdr, ['A', '1.png', 'generation'], ['B', '2.png', 'upload']]);
+  const merged = C.mergeIndex(old, [hdr, ['B', '2.png', 'upload-new'], ['C', '3.png', 'generation']]);
+  assert.deepEqual(merged, [hdr, ['A', '1.png', 'generation'], ['B', '2.png', 'upload-new'], ['C', '3.png', 'generation']]);
+  assert.deepEqual(C.mergeIndex('', [hdr, ['A', '1.png', 'x']]), [hdr, ['A', '1.png', 'x']]);
+});

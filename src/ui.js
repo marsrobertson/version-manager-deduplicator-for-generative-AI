@@ -88,6 +88,8 @@ const GCApp = (() => {
 
   // ------------------------------------------------------------- backup ----
 
+  const VIEWER_HTML = __VIEWER_HTML__; // viewer/viewer.html, inlined by scripts/build.mjs
+
   st.backedUp = new Map();
   const saveBackedUp = () => S.set('kv', 'backedUp', [...st.backedUp]);
   const safeName = (t, max = 80) => String(t || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, max) || 'untitled';
@@ -172,9 +174,13 @@ const GCApp = (() => {
           if (b.done % 10 === 0 || b.done === b.total) { status(`Backup: ${num(b.done)} / ${num(b.total)} (${fmt(b.bytes)} downloaded, ${num(b.skipped)} already there, ${num(b.failed + b.partial)} failed${eta(b.startedAt, b.done, b.total)})`); saveBackedUp(); }
         }
       }, st.bk.abort.signal);
-      const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-      const w = await (await dir.getFileHandle('index.csv', { create: true })).createWritable();
-      await w.write(csv); await w.close();
+      // Keep rows from earlier runs (e.g. a run that included older generations).
+      let oldCsv = '';
+      try { oldCsv = await (await (await dir.getFileHandle('index.csv')).getFile()).text(); } catch { /* first run */ }
+      const writeText = async (name, text) => { const w = await (await dir.getFileHandle(name, { create: true })).createWritable(); await w.write(text); await w.close(); };
+      await writeText('index.csv', C.toCSV(C.mergeIndex(oldCsv, rows)));
+      // A viewer for the folder: open it in Chrome and pick this folder.
+      await writeText('GenCull viewer.html', VIEWER_HTML);
     } finally {
       saveBackedUp();
       const b = st.bk; b.running = false;

@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GenCull Viewer</title>
+<style>
+:root { --bg: #0f1013; --panel: #17181c; --line: #2c2d33; --text: #e8e8ec; --muted: #9a9ba3; --accent: #2b5bd7; --accent2: #8ab4ff; --bar: #3d6fe8; --up: #d9822b; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, select, input { font: inherit; color: var(--text); background: #1b1c20; border: 1px solid #3a3b41; border-radius: 7px; padding: 6px 10px; }
+button { cursor: pointer; } button:hover { border-color: var(--accent2); } button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+a { color: var(--accent2); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+header b { font-size: 16px; } .muted { color: var(--muted); } .small { font-size: 12px; }
+#search { flex: 1; min-width: 180px; }
+#stats { width: 100%; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+.kbar { display: flex; height: 8px; width: 220px; border-radius: 4px; overflow: hidden; background: #26272c; }
+.kbar i { display: block; height: 100%; }
+main { display: flex; height: calc(100% - var(--head, 100px)); }
+aside { width: 340px; flex: none; overflow-y: auto; border-right: 1px solid var(--line); }
+.trow { display: flex; gap: 10px; align-items: center; padding: 8px 12px; cursor: pointer; border-bottom: 1px solid #1d1e22; }
+.trow:hover { background: #1a1b20; } .trow.on { background: #1f2a44; }
+.trow img, .trow .ph { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #222; flex: none; }
+.tmain { flex: 1; min-width: 0; } .ttitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbar { height: 4px; background: var(--bar); border-radius: 2px; margin-top: 4px; min-width: 2px; }
+section { flex: 1; overflow-y: auto; padding: 14px 16px; }
+.ghead { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.ghead h2 { margin: 0; font-size: 17px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile, 180px), 1fr)); gap: 10px; }
+.tile { position: relative; cursor: zoom-in; }
+.tile .box { aspect-ratio: 1; background: #1c1d21; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile .cap { font-size: 11px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .up { position: absolute; top: 6px; left: 6px; font-size: 10px; background: var(--up); color: #000; padding: 1px 5px; border-radius: 4px; }
+.empty { padding: 40px; max-width: 640px; }
+.empty ol { padding-left: 20px; } .empty li { margin: 6px 0; }
+#lb { position: fixed; inset: 0; background: rgba(5,5,7,.96); display: flex; flex-direction: column; z-index: 10; }
+#lb[hidden] { display: none; }
+.lbbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.lbbar .info { flex: 1; min-width: 200px; color: var(--muted); font-size: 13px; }
+.lbprompt { padding: 8px 14px; color: #cfd0d6; font-size: 13px; max-height: 5.5em; overflow-y: auto; border-bottom: 1px solid var(--line); }
+.lbstage { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; }
+.lbstage img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
+.lbstage.zoom { align-items: flex-start; justify-content: flex-start; }
+.lbstage.zoom img { max-width: none; max-height: none; cursor: zoom-out; }
+a.btn { display: inline-block; padding: 6px 10px; border-radius: 7px; background: var(--accent); color: #fff; text-decoration: none; }
+@media (max-width: 700px) { main { flex-direction: column; } aside { width: 100%; max-height: 38vh; border-right: none; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header id="head">
+  <b>GenCull Viewer</b>
+  <button class="primary" id="open">Open backup folder…</button>
+  <button id="reopen" hidden></button>
+  <input id="search" type="search" placeholder="Search chat titles and prompts…" disabled>
+  <select id="sort" disabled>
+    <option value="size">Biggest first</option>
+    <option value="new">Newest first</option>
+    <option value="count">Most images first</option>
+    <option value="name">A to Z</option>
+  </select>
+  <label class="muted small">Tile <input id="tilesize" type="range" min="110" max="360" value="180" style="vertical-align:middle;padding:0"></label>
+  <div id="stats" class="muted small"></div>
+  <input id="dirInput" type="file" webkitdirectory multiple hidden>
+</header>
+<main>
+  <aside id="threads"></aside>
+  <section id="gallery">
+    <div class="empty">
+      <h2>Browse your ChatGPT backup</h2>
+      <p>This page shows the folder that GenCull's <b>Back up library to a folder…</b> made, one chat per row, biggest first.</p>
+      <ol>
+        <li>Press <b>Open backup folder…</b> and pick the backup folder (the one with <code>index.csv</code> in it).</li>
+        <li>Click a chat on the left. Click an image to see it full size. Arrow keys move, <b>O</b> opens the chat on chatgpt.com, <b>C</b> copies the prompt, click the image to zoom to 100%.</li>
+      </ol>
+      <p class="muted">Everything stays on your computer. Nothing is uploaded. Thumbnails are made once and remembered by this browser, so the second visit is fast.</p>
+    </div>
+  </section>
+</main>
+<div id="lb" hidden>
+  <div class="lbbar">
+    <button id="lbprev">← Prev</button><button id="lbnext">Next →</button>
+    <span class="info" id="lbinfo"></span>
+    <a class="btn" id="lbchat" target="_blank" rel="noopener">Open chat ↗ (O)</a>
+    <button id="lbcopy">Copy prompt (C)</button>
+    <button id="lbclose">Close (Esc)</button>
+  </div>
+  <div class="lbprompt" id="lbprompt"></div>
+  <div class="lbstage" id="lbstage"><img id="lbimg" alt=""></div>
+</div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const IMG = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
+const ALL = '\u0000all';
+const S = { root: '', items: [], threads: [], sel: null, q: '', sort: 'size', shown: 0, lb: null };
+
+// ------------------------------------------------------------ helpers ----
+const fmt = b => !b ? '0 B' : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : b < 1073741824 ? `${(b / 1048576).toFixed(1)} MB` : `${(b / 1073741824).toFixed(2)} GB`;
+const num = n => n.toLocaleString();
+const imgs = n => `${num(n)} ${n === 1 ? 'image' : 'images'}`;
+const day = t => t ? new Date(t).toLocaleDateString() : '';
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+const setStats = (...parts) => $('#stats').replaceChildren(...parts);
+function layout() { document.documentElement.style.setProperty('--head', `${$('#head').offsetHeight}px`); }
+addEventListener('resize', layout);
+
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+
+// ---------------------------------------------------- small IndexedDB ----
+let dbp = null;
+function db() {
+  dbp ||= new Promise((res, rej) => {
+    const r = indexedDB.open('gencull-viewer', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('thumbs'); r.result.createObjectStore('kv'); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }).catch(() => null);
+  return dbp;
+}
+async function idb(store, mode, fn) {
+  const d = await db(); if (!d) return undefined;
+  return new Promise(res => {
+    try { const t = d.transaction(store, mode); const r = fn(t.objectStore(store)); t.oncomplete = () => res(r?.result); t.onerror = t.onabort = () => res(undefined); }
+    catch { res(undefined); }
+  });
+}
+const idbGet = (s, k) => idb(s, 'readonly', st => st.get(k));
+const idbPut = (s, k, v) => idb(s, 'readwrite', st => { st.put(v, k); });
+
+// ---------------------------------------------------- opening a folder ----
+async function openFolder() {
+  if (!window.showDirectoryPicker) { $('#dirInput').click(); return; }
+  let dir;
+  try { dir = await showDirectoryPicker({ id: 'gencull-backup', mode: 'read' }); }
+  catch (e) { if (e.name !== 'AbortError') $('#dirInput').click(); return; }
+  idbPut('kv', 'lastDir', dir);
+  await loadFromHandle(dir);
+}
+
+async function loadFromHandle(dir) {
+  const files = []; let csv = '';
+  setStats('Reading folder…');
+  async function walk(d, prefix, depth) {
+    for await (const [name, h] of d.entries()) {
+      if (name.startsWith('.')) continue;
+      if (h.kind === 'directory') { if (depth < 3) await walk(h, `${prefix}${name}/`, depth + 1); }
+      else if (IMG.test(name)) { files.push({ path: prefix + name, get: () => h.getFile() }); if (files.length % 1000 === 0) setStats(`Reading folder… ${num(files.length)} images`); }
+      else if (!prefix && name === 'index.csv') csv = await (await h.getFile()).text();
+    }
+  }
+  await walk(dir, '', 0);
+  build(dir.name, files, csv);
+}
+
+async function loadFromInput(list) {
+  const files = []; let csv = '', rootName = '';
+  for (const f of list) {
+    const parts = f.webkitRelativePath.split('/'); rootName ||= parts[0];
+    const rel = parts.slice(1).join('/');
+    if (parts.slice(1).some(p => p.startsWith('.'))) continue;
+    if (rel === 'index.csv') csv = await f.text();
+    else if (IMG.test(f.name)) files.push({ path: rel, size: f.size, mtime: f.lastModified, get: async () => f });
+  }
+  build(rootName, files, csv);
+}
+
+function build(rootName, files, csv) {
+  const meta = new Map();
+  const rows = parseCSV(csv);
+  const hdr = rows.shift() || [];
+  const col = n => hdr.indexOf(n);
+  const [cF, cN, cK, cS, cC, cH, cP] = ['folder', 'file', 'kind', 'size', 'created', 'chat', 'prompt'].map(col);
+  for (const r of rows) if (r.length > 1) meta.set(`${r[cF]}/${r[cN]}`, { kind: r[cK], size: +r[cS] || 0, created: Date.parse(r[cC]) || 0, chat: cH >= 0 ? r[cH] : '', prompt: cP >= 0 ? r[cP] : '' });
+  S.root = rootName;
+  S.items = files.map(f => {
+    const m = meta.get(f.path) || {};
+    const parts = f.path.split('/');
+    const folder = parts.length > 1 ? parts[0] : '(top folder)';
+    const name = parts[parts.length - 1];
+    return {
+      path: f.path, folder, name, get: f.get,
+      size: m.size || f.size || 0, sized: !!(m.size || f.size),
+      created: m.created || Date.parse(name.slice(0, 10)) || f.mtime || 0,
+      kind: m.kind || (folder === 'Uploads and pastes' ? 'upload' : ''),
+      chat: m.chat || '', prompt: m.prompt || '',
+    };
+  });
+  const map = new Map();
+  for (const it of S.items) {
+    if (!map.has(it.folder)) map.set(it.folder, { id: it.folder, title: it.folder.replace(/ \([0-9a-z-]{6,12}\)$/i, ''), items: [], bytes: 0, last: 0, chat: '' });
+    const t = map.get(it.folder);
+    t.items.push(it); t.bytes += it.size; t.last = Math.max(t.last, it.created); t.chat ||= it.chat.replace(/#.*$/, '');
+  }
+  for (const t of map.values()) { t.items.sort((a, b) => a.created - b.created); t.hay = `${t.title} ${t.items.map(i => i.prompt).join(' ')}`.toLowerCase(); }
+  S.threads = [...map.values()];
+  S.sel = S.threads.length ? null : ALL;
+  for (const id of ['#search', '#sort']) $(id).disabled = false;
+  $('#reopen').hidden = true;
+  if (!S.items.length) { setStats(`No images found in "${rootName}". Pick the folder that contains index.csv.`); return; }
+  renderAll();
+  measureSizes();
+}
+
+/** Files missing from index.csv: read their sizes in the background so totals are right. */
+async function measureSizes() {
+  const todo = S.items.filter(it => !it.sized);
+  let i = 0;
+  const worker = async () => { while (i < todo.length) { const it = todo[i++]; try { it.size = (await it.get()).size; it.sized = true; } catch {} } };
+  await Promise.all(Array.from({ length: 16 }, worker));
+  if (todo.length) { for (const t of S.threads) t.bytes = t.items.reduce((s, it) => s + it.size, 0); renderThreads(); renderStats(); }
+}
+
+// ------------------------------------------------------------ render ----
+function renderAll() { renderStats(); renderThreads(); renderGallery(); layout(); }
+
+function renderStats() {
+  const total = S.items.reduce((s, it) => s + it.size, 0);
+  const up = S.items.filter(it => it.kind === 'upload'), gen = S.items.filter(it => it.kind === 'generation');
+  const upB = up.reduce((s, it) => s + it.size, 0), genB = gen.reduce((s, it) => s + it.size, 0);
+  const pct = b => total ? `${(b / total * 100).toFixed(1)}%` : '0';
+  setStats(
+    el('span', {}, el('b', { style: 'color:var(--text)' }, fmt(total)), ` · ${imgs(S.items.length)} · ${num(S.threads.length)} folders${S.root ? ` · "${S.root}"` : ''}`),
+    el('span', { class: 'kbar', title: 'Generations (blue) and uploads (orange)' }, el('i', { style: `width:${pct(genB)};background:var(--bar)` }), el('i', { style: `width:${pct(upB)};background:var(--up)` })),
+    el('span', {}, `generations ${fmt(genB)} · uploads & pastes ${fmt(upB)}`, S.items.some(it => !it.sized) ? ' · measuring…' : ''));
+}
+
+function visibleThreads() {
+  const words = S.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = S.threads.filter(t => words.every(w => t.hay.includes(w)));
+  const by = { size: (a, b) => b.bytes - a.bytes, new: (a, b) => b.last - a.last, count: (a, b) => b.items.length - a.items.length, name: (a, b) => a.title.localeCompare(b.title) }[S.sort];
+  return list.sort(by);
+}
+
+function renderThreads() {
+  const list = visibleThreads();
+  const max = Math.max(1, ...S.threads.map(t => t.bytes));
+  const box = $('#threads');
+  const rows = [el('div', { class: `trow ${S.sel === ALL ? 'on' : ''}`, onclick: () => select(ALL) },
+    el('div', { class: 'ph' }), el('div', { class: 'tmain' }, el('div', { class: 'ttitle' }, el('b', {}, S.q ? 'All matching images' : 'All images, newest first')), el('div', { class: 'muted small' }, `${num(S.items.length)} images`)))];
+  for (const t of list.slice(0, 1500)) {
+    const img = el('img', { alt: '', loading: 'lazy' });
+    thumbInto(img, t.items[t.items.length - 1]);
+    rows.push(el('div', { class: `trow ${S.sel === t.id ? 'on' : ''}`, 'data-thread': t.id, onclick: () => select(t.id) }, img,
+      el('div', { class: 'tmain' }, el('div', { class: 'ttitle', title: t.id }, t.title),
+        el('div', { class: 'muted small' }, `${imgs(t.items.length)} · ${fmt(t.bytes)}${t.last ? ` · ${day(t.last)}` : ''}`),
+        el('div', { class: 'tbar', style: `width:${Math.max(1, t.bytes / max * 100)}%` }))));
+  }
+  if (list.length > 1500) rows.push(el('div', { class: 'muted small', style: 'padding:10px' }, `${num(list.length - 1500)} more: search to narrow down.`));
+  box.replaceChildren(...rows);
+}
+
+function currentList() {
+  if (S.sel === ALL || S.sel == null) {
+    const words = S.q.toLowerCase().split(/\s+/).filter(Boolean);
+    return S.items.filter(it => words.every(w => `${it.prompt} ${it.name} ${it.folder}`.toLowerCase().includes(w))).sort((a, b) => b.created - a.created);
+  }
+  return S.threads.find(t => t.id === S.sel)?.items || [];
+}
+
+function select(id) { S.sel = id; renderThreads(); renderGallery(); }
+
+let io = null;
+function renderGallery() {
+  io?.disconnect();
+  const sec = $('#gallery');
+  if (S.sel == null) S.sel = ALL;
+  const list = currentList();
+  const t = S.threads.find(x => x.id === S.sel);
+  const bytes = list.reduce((s, it) => s + it.size, 0);
+  const grid = el('div', { class: 'grid' });
+  const head = el('div', { class: 'ghead' },
+    el('h2', {}, t ? t.title : (S.q ? `Images matching "${S.q}"` : 'All images')),
+    el('span', { class: 'muted' }, `${imgs(list.length)} · ${fmt(bytes)}`),
+    t?.chat ? el('a', { class: 'btn', href: t.chat, target: '_blank', rel: 'noopener' }, 'Open chat ↗') : null);
+  sec.replaceChildren(head, grid);
+  sec.scrollTop = 0;
+  S.shown = 0;
+  const sentinel = el('div', { style: 'height:1px' });
+  const more = () => {
+    const next = list.slice(S.shown, S.shown + 240);
+    grid.append(...next.map((it, j) => tile(it, list, S.shown + j)));
+    S.shown += next.length;
+    if (S.shown < list.length) sec.append(sentinel); else sentinel.remove();
+  };
+  io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, { root: sec, rootMargin: '800px' });
+  more();
+  io.observe(sentinel);
+}
+
+function tile(it, list, idx) {
+  const img = el('img', { alt: '' });
+  const box = el('div', { class: 'box' }, img);
+  lazyThumb(img, it);
+  return el('div', { class: 'tile', title: it.prompt || it.name, onclick: () => openLB(list, idx) },
+    box, it.kind === 'upload' ? el('span', { class: 'up' }, 'upload') : null,
+    el('div', { class: 'cap' }, [day(it.created), fmt(it.size)].filter(Boolean).join(' · ')));
+}
+
+// --------------------------------------------------------- thumbnails ----
+const queue = []; let active = 0;
+const thumbIO = new IntersectionObserver(es => {
+  for (const e of es) if (e.isIntersecting) { thumbIO.unobserve(e.target); queue.push(e.target); }
+  pump();
+}, { rootMargin: '600px' });
+function lazyThumb(img, it) { img.__it = it; thumbIO.observe(img); }
+const thumbInto = lazyThumb;
+function pump() {
+  while (active < 4 && queue.length) {
+    const img = queue.shift();
+    if (!img.isConnected) continue;
+    active++;
+    makeThumb(img.__it).then(blob => { if (blob && img.isConnected) { const u = URL.createObjectURL(blob); img.onload = img.onerror = () => URL.revokeObjectURL(u); img.src = u; } })
+      .finally(() => { active--; pump(); });
+  }
+}
+async function makeThumb(it) {
+  const key = `${S.root}/${it.path}|${it.size}`;
+  const hit = await idbGet('thumbs', key);
+  if (hit) return hit;
+  try {
+    const file = await it.get();
+    const bmp = await createImageBitmap(file, { resizeWidth: 320, resizeQuality: 'medium' });
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    c.getContext('2d').drawImage(bmp, 0, 0); bmp.close?.();
+    const blob = await new Promise(r => c.toBlob(r, 'image/webp', 0.8));
+    if (blob) idbPut('thumbs', key, blob);
+    return blob || file;
+  } catch { try { return await it.get(); } catch { return null; } }
+}
+
+// ----------------------------------------------------------- lightbox ----
+let lbUrl = null;
+async function openLB(list, idx) { S.lb = { list, idx }; $('#lb').hidden = false; await drawLB(); }
+function closeLB() { S.lb = null; $('#lb').hidden = true; $('#lbimg').removeAttribute('src'); if (lbUrl) URL.revokeObjectURL(lbUrl); lbUrl = null; }
+function move(d) { const v = S.lb; if (!v) return; const n = v.idx + d; if (n < 0 || n >= v.list.length) return; v.idx = n; drawLB(); }
+async function drawLB() {
+  const v = S.lb; const it = v.list[v.idx];
+  $('#lbinfo').textContent = `${num(v.idx + 1)} / ${num(v.list.length)} · ${it.folder} · ${it.name} · ${fmt(it.size)}${it.created ? ` · ${new Date(it.created).toLocaleString()}` : ''}`;
+  $('#lbprompt').textContent = it.prompt || '(no prompt saved for this image)';
+  const chat = $('#lbchat');
+  if (it.chat) { chat.href = it.chat; chat.hidden = false; } else chat.hidden = true;
+  $('#lbcopy').disabled = !it.prompt;
+  $('#lbprev').disabled = v.idx === 0; $('#lbnext').disabled = v.idx === v.list.length - 1;
+  $('#lbstage').classList.remove('zoom');
+  const file = await it.get().catch(() => null);
+  if (S.lb !== v || v.list[v.idx] !== it) return;
+  if (lbUrl) URL.revokeObjectURL(lbUrl);
+  lbUrl = file ? URL.createObjectURL(file) : null;
+  const img = $('#lbimg');
+  img.onload = () => { $('#lbinfo').textContent += ` · ${img.naturalWidth}×${img.naturalHeight}`; };
+  if (lbUrl) img.src = lbUrl; else img.removeAttribute('src');
+}
+function copyPrompt() {
+  const it = S.lb?.list[S.lb.idx]; if (!it?.prompt) return;
+  navigator.clipboard?.writeText(it.prompt).then(() => { $('#lbcopy').textContent = 'Copied ✓'; setTimeout(() => { $('#lbcopy').textContent = 'Copy prompt (C)'; }, 1200); });
+}
+$('#lbprev').onclick = () => move(-1);
+$('#lbnext').onclick = () => move(1);
+$('#lbclose').onclick = closeLB;
+$('#lbcopy').onclick = copyPrompt;
+$('#lbimg').onclick = () => $('#lbstage').classList.toggle('zoom');
+addEventListener('keydown', e => {
+  if (!S.lb || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const act = { Escape: closeLB, ArrowLeft: () => move(-1), ArrowRight: () => move(1), o: () => { const c = $('#lbchat'); if (!c.hidden) window.open(c.href, '_blank', 'noopener'); }, c: copyPrompt, z: () => $('#lbstage').classList.toggle('zoom') }[k];
+  if (act) { e.preventDefault(); act(); }
+});
+
+// -------------------------------------------------------------- start ----
+let qTimer = null;
+$('#search').addEventListener('input', e => { clearTimeout(qTimer); qTimer = setTimeout(() => { S.q = e.target.value.trim(); renderThreads(); if (S.sel === ALL || S.sel == null) renderGallery(); }, 200); });
+$('#sort').addEventListener('change', e => { S.sort = e.target.value; renderThreads(); });
+$('#tilesize').addEventListener('input', e => document.documentElement.style.setProperty('--tile', `${e.target.value}px`));
+$('#open').onclick = openFolder;
+$('#dirInput').addEventListener('change', e => { if (e.target.files.length) { setStats('Reading folder…'); loadFromInput(e.target.files); } });
+// Offer to reopen the last folder (Chrome remembers it, but asks for permission again).
+idbGet('kv', 'lastDir').then(dir => {
+  if (!dir?.requestPermission) return;
+  const b = $('#reopen');
+  b.textContent = `Reopen "${dir.name}"`; b.hidden = false;
+  b.onclick = async () => { if (await dir.requestPermission({ mode: 'read' }).catch(() => 'denied') === 'granted') loadFromHandle(dir); };
+});
+layout();
+</script>
+</body>
+</html>

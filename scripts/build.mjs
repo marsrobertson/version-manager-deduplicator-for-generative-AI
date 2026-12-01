@@ -8,6 +8,8 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const parts = ['core.js', 'store.js', 'net.js', 'ui.js', 'main.js']
   .map(f => `// ---- src/${f} ----\n${readFileSync(join(root, 'src', f), 'utf8')}`);
 
+const viewer = readFileSync(join(root, 'viewer', 'viewer.html'), 'utf8');
+
 const header = `// ==UserScript==
 // @name         GenCull: ChatGPT storage deduplicator
 // @namespace    https://github.com/marsrobertson/version-manager-deduplicator-for-generative-AI
@@ -26,7 +28,7 @@ const body = `${header}
   'use strict';
   if (window.__gencullLoaded) { console.info('GenCull is already running in this tab.'); return; }
   window.__gencullLoaded = true;
-${parts.join('\n').replaceAll('__VERSION__', version)}
+${parts.join('\n').replaceAll('__VERSION__', version).replace('__VIEWER_HTML__', () => JSON.stringify(viewer))}
 })();
 `;
 

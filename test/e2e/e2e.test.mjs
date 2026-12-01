@@ -212,6 +212,7 @@ test('autopilot: backs up, then removes copies and backed-up uploads, verifies, 
       return out;
     });
     assert.ok(files.includes('index.csv'));
+    assert.ok(files.includes('GenCull viewer.html'));
     assert.equal(files.filter(f => f.startsWith('Uploads and pastes/')).length, 13);
     assert.ok(files.some(f => f.startsWith('Neon fox poster (conv-aaa')));
     await tid(page, 'gc-dryrun').uncheck();
@@ -319,4 +320,61 @@ test('threads: delete a whole thread in one click, open its chat, download an im
     await tid(page, 'gc-queue-summary').filter({ hasText: 'Queued for deletion: 8 files' }).waitFor();
     assert.deepEqual(t.errors, []);
   } finally { await t.done(); }
+});
+
+test('viewer: browse a backup folder by chat, biggest first, search prompts, full size, open chat', async () => {
+  const mock = await startMock({ mode: 'known' });
+  const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  try {
+    await page.goto(`${mock.url}/__viewer`);
+    // Build a small backup folder in the browser's private file system and use it as the picked folder.
+    await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const png = async (hue, w) => { const c = new OffscreenCanvas(w, w); const g = c.getContext('2d'); g.fillStyle = `hsl(${hue},70%,50%)`; g.fillRect(0, 0, w, w); g.fillStyle = '#fff'; g.fillRect(w / 4, w / 4, w / 2, w / 2 * Math.random()); return c.convertToBlob({ type: 'image/png' }); };
+      const rows = [['folder', 'file', 'kind', 'size', 'created', 'chat', 'prompt']];
+      const put = async (folder, file, blob, kind, chat, prompt, day) => {
+        const d = await root.getDirectoryHandle(folder, { create: true });
+        const w = await (await d.getFileHandle(file, { create: true })).createWritable(); await w.write(blob); await w.close();
+        rows.push([folder, file, kind, blob.size, `2026-09-${day}T10:00:00Z`, chat, prompt]);
+      };
+      for (let i = 0; i < 6; i++) await put('Neon fox poster (conv-aaa)', `2026-09-0${i + 1} fox ${i}.png`, await png(i * 40, 600), 'generation', 'https://chatgpt.com/c/conv-aaaa-1111#m1', `neon fox, take ${i + 1}`, `0${i + 1}`);
+      for (let i = 0; i < 2; i++) await put('Album cover (conv-bbb)', `2026-09-1${i} album ${i}.png`, await png(200 + i * 30, 200), 'generation', 'https://chatgpt.com/c/conv-bbbb-2222', `album cover with a lighthouse ${i}`, `1${i}`);
+      await put('Uploads and pastes', '2026-09-20 image 0.png', await png(10, 300), 'upload', '', '', '20');
+      // A file the CSV does not know about (from an older run): it still shows up.
+      const d = await root.getDirectoryHandle('Logo sketch (conv-ccc)', { create: true });
+      const w = await (await d.getFileHandle('2026-09-25 logo.png', { create: true })).createWritable(); await w.write(await png(90, 100)); await w.close();
+      const iw = await (await root.getFileHandle('index.csv', { create: true })).createWritable();
+      await iw.write(rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')); await iw.close();
+      window.showDirectoryPicker = async () => root;
+    });
+    await page.getByRole('button', { name: 'Open backup folder…' }).click();
+    await page.getByText('10 images · 4 folders').waitFor();
+    const rows = page.locator('.trow[data-thread]');
+    assert.equal(await rows.count(), 4);
+    assert.match(await rows.first().textContent(), /Neon fox poster.*6 images/);
+    await page.locator('#search').fill('lighthouse');
+    await page.waitForFunction(() => document.querySelectorAll('.trow[data-thread]').length === 1);
+    assert.match(await rows.first().textContent(), /Album cover/);
+    await page.locator('#search').fill('');
+    await page.waitForFunction(() => document.querySelectorAll('.trow[data-thread]').length === 4);
+    await rows.first().click();
+    await page.waitForFunction(() => document.querySelectorAll('.tile img[src]').length === 6);
+    assert.equal(await page.locator('.ghead a.btn').getAttribute('href'), 'https://chatgpt.com/c/conv-aaaa-1111');
+    await page.locator('.tile').nth(1).click();
+    await page.waitForFunction(() => document.querySelector('#lbimg').naturalWidth === 600);
+    assert.match(await page.locator('#lbprompt').textContent(), /neon fox, take 2/);
+    assert.equal(await page.locator('#lbchat').getAttribute('href'), 'https://chatgpt.com/c/conv-aaaa-1111#m1');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => /take 3/.test(document.querySelector('#lbprompt').textContent));
+    await page.screenshot({ path: join(SHOTS, 'viewer-lightbox.png') });
+    await page.keyboard.press('Escape');
+    // Thumbnails are cached for the next visit.
+    const cached = await page.evaluate(() => new Promise(r => { const q = indexedDB.open('gencull-viewer'); q.onsuccess = () => { const c = q.result.transaction('thumbs').objectStore('thumbs').count(); c.onsuccess = () => r(c.result); }; }));
+    assert.ok(cached >= 6);
+    await page.screenshot({ path: join(SHOTS, 'viewer.png') });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); await mock.close(); }
 });

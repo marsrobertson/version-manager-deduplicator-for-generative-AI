@@ -47,6 +47,19 @@ Run it again any time: files already saved are skipped, so an interrupted backup
 
 A file counts as backed up only if the saved file has **exactly the byte size ChatGPT lists**. If ChatGPT returns something smaller (a preview, or a cut-off download), the file is still saved but GenCull does not treat it as a backup. Limit: if the listing gives no size for a file, this check cannot be made for that file.
 
+### Browse the backup
+
+Every backup also writes **`GenCull viewer.html`** into the folder (it is also in this repo at [`viewer/viewer.html`](viewer/viewer.html)). Double-click it, press **Open backup folder…** and pick the same folder:
+
+- one row per chat with its size as a bar, biggest first (or newest, most images, A to Z), plus the total split into generations and uploads;
+- search across chat titles **and prompts**;
+- a thumbnail grid per chat (size slider), and **All images, newest first**;
+- click an image for full size: ← → to move, click or **Z** to zoom to 100%, **O** opens the chat on chatgpt.com, **C** copies the prompt.
+
+It runs offline and uploads nothing. Thumbnails are made on first view and remembered by the browser, so the second visit is fast. Chrome or Edge; other browsers fall back to a folder upload dialog (nothing actually leaves your computer).
+
+`index.csv` now keeps rows from earlier runs, so a backup that once included older generations keeps their prompts and chat links.
+
 ## Autopilot (least effort)
 
 Untick **Dry run** and press **Autopilot: remove copies & references**. It runs entirely in your browser and needs no Claude tokens:
@@ -162,8 +175,8 @@ I cannot log in to a real ChatGPT account from where this is built. These points
 
 ```bash
 npm install           # installs playwright-core (for the browser tests only)
-npm test              # 20 unit tests: parsing, classification, duplicates, dHash, request learning
-npm run test:e2e      # builds, then runs 6 browser tests in Chromium against a fake ChatGPT
+npm test              # 21 unit tests: parsing, classification, duplicates, dHash, request learning
+npm run test:e2e      # builds, then runs 7 browser tests in Chromium against a fake ChatGPT
 npm run mock -- learn # run the fake ChatGPT at http://127.0.0.1:8787 (modes: known, learn, nogen)
 ```
 

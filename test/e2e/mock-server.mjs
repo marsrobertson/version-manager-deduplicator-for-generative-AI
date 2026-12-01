@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // A fake chatgpt.com for end-to-end tests. It imitates the *reported* shapes
 // of ChatGPT's internal endpoints; it is not a copy of the real service.
 //
@@ -132,6 +133,7 @@ export function startMock({ mode = 'known', port = 0 } = {}) {
 
     if (p === '/' || p === '/c' || p.startsWith('/c/')) return send(res, 200, '<!doctype html><title>Mock ChatGPT</title><body style="background:#212121;color:#eee;font-family:sans-serif"><h1>Mock ChatGPT</h1><a href="/settings/storage">storage</a></body>', 'text/html');
     if (p === '/settings/storage') return send(res, 200, STORAGE_PAGE, 'text/html');
+    if (p === '/__viewer') return send(res, 200, readFileSync(new URL('../../viewer/viewer.html', import.meta.url), 'utf8'), 'text/html');
     if (p === '/api/auth/session') return send(res, 200, { accessToken: 'test-token', user: { id: 'user-1' } });
     if (p === '/__state') return send(res, 200, { files: files.map(({ bytes, ...f }) => f), log });
     if (p.startsWith('/files-cdn/')) {
